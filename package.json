@@ -25,7 +25,7 @@
     "@daily-co/daily-js": "^0.95.0",
     "@neondatabase/serverless": "^1.2.1",
     "ably": "^2.30.0",
-    "ai": "^7.0.177",
+    "ai": "^7.0.183",
     "lucide-react": "^1.76.0",
     "mapbox-gl": "^3.35.1",
     "next": "^16.4.6",
