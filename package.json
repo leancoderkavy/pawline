@@ -36,7 +36,7 @@
     "@electric-sql/pglite": "^0.5.16",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
-    "autoprefixer": "^10.6.2",
+    "autoprefixer": "^10.7.0",
     "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
