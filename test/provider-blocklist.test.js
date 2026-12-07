@@ -46,6 +46,12 @@ test("raw RescueGroups animals from org 10580 are blocked across linkage shapes"
     rabbit(4, { relationships: { orgs: { data: [{ type: "orgs", id: "77" }] } } }),
     [{ type: "orgs", id: "77", attributes: { name: "  SAVE THE SATOS " } }],
   ), true);
+  // Attribute name fallback when the linked org is not in `included`; null `included` is tolerated.
+  assert.equal(isBlockedRescueGroupsAnimal(
+    rabbit(9, { attributes: { orgName: "Save the Satos" }, relationships: { orgs: { data: [{ type: "orgs", id: "66" }] } } }),
+    null,
+  ), true);
+  assert.equal(isBlockedRescueGroupsAnimal(rabbit(10), null), false);
 });
 
 test("raw records carrying the fraud email or phone are blocked; legit forms links are not", () => {
@@ -123,21 +129,28 @@ test("owner cleanup hides blocked rows, scrubs their data, spares unrelated rows
         VALUES (${id}, ${id}, ${source}, ${external}, ${name}, 'Rabbit', ${shelter}, ${email}, ${phone},
           ${url}, 'https://example.com/p.jpg', 'A rabbit', 'available', now())`;
     }
+    await db`INSERT INTO pets (id, fingerprint, name, species, shelter, submitted_by_email, description, status, verified_at) VALUES
+      ('a9999999-9999-4999-8999-999999999999', 'sub-1', 'Submitter', 'Rabbit', 'Someone', 'ValentinaJoy007@gmail.com', 'A rabbit', 'available', now()),
+      ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'desc-1', 'DescEmail', 'Rabbit', 'Someone', null, 'Deposit to valentinajoy007@gmail.com', 'available', now())`;
     const before = await catalog();
-    assert.equal(before.length, 8);
+    assert.equal(before.length, 10);
 
     const dry = await runCleanup(db);
     assert.equal(dry.mode, "dry-run");
-    assert.deepEqual(dry.toSuppress.map(row => row.name).sort(), ["Bailey", "Community", "Fraud", "PhoneDesc", "SatosOther"]);
+    assert.deepEqual(dry.toSuppress.map(row => row.name).sort(), ["Bailey", "Community", "DescEmail", "Fraud", "PhoneDesc", "SatosOther", "Submitter"]);
     assert.deepEqual(await catalog(), before, "dry run must not write");
-    assert.equal(dry.otherTablesWithFraudContacts.web_discoveries, 0);
+    assert.deepEqual(dry.otherTablesWithFraudContacts, {
+      organizations: 0, web_discoveries: 0, community_leads: 0, shelter_outreach_candidates: 0, shelter_search_cache: 0,
+    }, "every scanned table must exist and be queryable");
 
     const applied = await runCleanup(db, { apply: true });
-    assert.equal(applied.suppressed.length, 5);
+    assert.equal(applied.suppressed.length, 7);
     assert.deepEqual(await catalog(), ["LongDigits", "Oscar", "SameIdOtherFeed"]);
     const scrubbed = await db`SELECT status, source_url, contact_email, contact_phone, description, image_url
       FROM pets WHERE id = 'a1111111-1111-4111-8111-111111111111'`;
     assert.deepEqual({ ...scrubbed[0] }, { status: "rejected", source_url: null, contact_email: null, contact_phone: null, description: null, image_url: null });
+    const [submitter] = await db`SELECT status, submitted_by_email FROM pets WHERE name='Submitter'`;
+    assert.deepEqual({ ...submitter }, { status: "rejected", submitted_by_email: null });
     const [oscar] = await db`SELECT source_url FROM pets WHERE name='Oscar'`;
     assert.equal(oscar.source_url, "https://forms.gle/oscarsRabbitForm");
 

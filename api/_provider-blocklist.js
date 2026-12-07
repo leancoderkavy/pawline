@@ -6,14 +6,22 @@
 // remove it from BLOCKED_RESCUEGROUPS_ORG_IDS / _ORG_NAMES and
 // ALTERED_RESCUEGROUPS_ANIMAL_IDS. The fraud IDs and fraud contact markers
 // stay blocked permanently.
+//
+// Unblocking also needs a data step: the cleanup marks matched rows `rejected`,
+// and provider syncs never revive rejected rows. After deploying the unblock,
+// reset only the legitimate org rows so the next sync can refresh them:
+//   UPDATE pets SET status = 'unavailable', updated_at = now()
+//   WHERE source_id = 'c9d4e3b2-5f6a-7b8c-9d0e-1f2a3b4c5d6e' AND status = 'rejected'
+//     AND (external_id IN ('22490898', '22751412') OR lower(btrim(shelter)) = 'save the satos')
+//     AND external_id <> ALL (<FRAUD_RESCUEGROUPS_ANIMAL_IDS>);
 
 export const RESCUEGROUPS_SOURCE_ID = "c9d4e3b2-5f6a-7b8c-9d0e-1f2a3b4c5d6e";
 
 export const BLOCKED_RESCUEGROUPS_ORG_IDS = Object.freeze(["10580"]);
 
-// Exact (trimmed, case-insensitive) org names. Used only when a record carries
-// no org relationship IDs, and by the owner-run cleanup for stored rows, which
-// keep the org name in `shelter` but not the org ID.
+// Exact (trimmed, case-insensitive) org names: a fallback for records whose
+// org ID is missing or different, and the match the owner-run cleanup uses for
+// stored rows, which keep the org name in `shelter` but not the org ID.
 export const BLOCKED_RESCUEGROUPS_ORG_NAMES = Object.freeze(["save the satos"]);
 
 // The 33 fake listings RescueGroups reported. Blocked permanently.
@@ -46,6 +54,8 @@ const blockedAnimalIds = new Set(BLOCKED_RESCUEGROUPS_ANIMAL_IDS);
 const blockedOrgIds = new Set(BLOCKED_RESCUEGROUPS_ORG_IDS);
 const blockedOrgNames = new Set(BLOCKED_RESCUEGROUPS_ORG_NAMES);
 const ORG_RELATIONSHIPS = ["orgs", "organizations"];
+// ILIKE patterns; escape LIKE wildcards so future entries match literally.
+const fraudEmailPatterns = () => FRAUD_EMAILS.map(email => `%${email.replace(/[\\%_]/g, "\\$&")}%`);
 
 function linkageRefs(relationship) {
   const data = relationship?.data;
@@ -63,15 +73,16 @@ export function containsFraudContact(text) {
 // normalized pet drops descriptions and the org ID.
 export function isBlockedRescueGroupsAnimal(animal, included = []) {
   if (!animal) return false;
+  const entries = Array.isArray(included) ? included : [];
   if (blockedAnimalIds.has(String(animal.id))) return true;
 
   const refs = ORG_RELATIONSHIPS.flatMap(key => linkageRefs(animal.relationships?.[key]));
   if (refs.some(ref => blockedOrgIds.has(String(ref.id)))) return true;
 
   const orgs = refs
-    .map(ref => included.find(entry => entry?.type === ref.type && String(entry.id) === String(ref.id)))
+    .map(ref => entries.find(entry => entry?.type === ref.type && String(entry.id) === String(ref.id)))
     .filter(Boolean);
-  if (!refs.length) {
+  if (!orgs.length) {
     const name = String(animal.attributes?.orgName ?? animal.attributes?.organizationName ?? "").trim().toLowerCase();
     if (name && blockedOrgNames.has(name)) return true;
   }
@@ -85,16 +96,17 @@ export function isBlockedRescueGroupsAnimal(animal, included = []) {
 // Org/animal-ID matches are scoped to the RescueGroups source; fraud contact
 // matches apply to any source, each field checked on its own.
 export async function findBlockedListings(database, sourceId = RESCUEGROUPS_SOURCE_ID) {
-  const emailPatterns = FRAUD_EMAILS.map(email => `%${email}%`);
+  const emailPatterns = fraudEmailPatterns();
   return database`
     SELECT id, source_id, external_id, name, status,
       (status = 'rejected' AND source_url IS NULL AND contact_email IS NULL AND contact_phone IS NULL
-        AND description IS NULL AND image_url IS NULL AND raw_payload = '{}'::jsonb) AS suppressed
+        AND submitted_by_email IS NULL AND description IS NULL AND image_url IS NULL AND raw_payload = '{}'::jsonb) AS suppressed
     FROM pets
     WHERE (source_id = ${sourceId} AND (
             external_id = ANY(${BLOCKED_RESCUEGROUPS_ANIMAL_IDS})
             OR lower(btrim(coalesce(shelter, ''))) = ANY(${BLOCKED_RESCUEGROUPS_ORG_NAMES})))
        OR coalesce(contact_email, '') ILIKE ANY(${emailPatterns})
+       OR coalesce(submitted_by_email, '') ILIKE ANY(${emailPatterns})
        OR coalesce(description, '') ILIKE ANY(${emailPatterns})
        OR coalesce(source_url, '') ILIKE ANY(${emailPatterns})
        OR raw_payload::text ILIKE ANY(${emailPatterns})
@@ -115,7 +127,7 @@ export async function suppressBlockedListings(database, sourceId = RESCUEGROUPS_
   const suppressed = await database`
     UPDATE pets
     SET status = 'rejected', missed_syncs = GREATEST(missed_syncs, 2),
-        source_url = NULL, contact_email = NULL, contact_phone = NULL,
+        source_url = NULL, contact_email = NULL, contact_phone = NULL, submitted_by_email = NULL,
         description = NULL, image_url = NULL, raw_payload = '{}'::jsonb, updated_at = now()
     WHERE id = ANY(${ids})
     RETURNING id, external_id, name
@@ -126,7 +138,7 @@ export async function suppressBlockedListings(database, sourceId = RESCUEGROUPS_
 // Read-only scan of other tables for the fraud contact details. Report only:
 // these tables have their own owners and review flows.
 export async function scanOtherTablesForFraudContacts(database) {
-  const patterns = FRAUD_EMAILS.map(email => `%${email}%`);
+  const patterns = fraudEmailPatterns();
   const phone = FRAUD_PHONE_PATTERN;
   const scans = {
     organizations: () => database`SELECT count(*)::int AS n FROM organizations t WHERE t::text ILIKE ANY(${patterns}) OR t::text ~ ${phone}`,
