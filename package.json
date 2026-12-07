@@ -12,6 +12,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:migrate:dry-run": "node scripts/migrate.mjs --dry-run",
     "db:migrate:appointments": "node scripts/migrate-appointments.mjs",
+    "db:cleanup-blocked": "node scripts/cleanup-blocked-listings.mjs",
     "start": "next start",
     "test:chat": "playwright test --config playwright.chat.config.js",
     "test:appointments": "playwright test --config playwright.appointments.config.js",

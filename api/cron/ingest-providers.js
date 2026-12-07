@@ -9,9 +9,9 @@ import {
 } from "../pets.js";
 import { PET_SPECIES } from "../../config/species.js";
 import { importImageUrl } from "../_import-image.js";
+import { isBlockedRescueGroupsAnimal, RESCUEGROUPS_SOURCE_ID } from "../_provider-blocklist.js";
 
 const LA_SOURCE_ID = "b8f3c2a1-4d5e-6f7a-8b9c-0d1e2f3a4b5c";
-const RESCUEGROUPS_SOURCE_ID = "c9d4e3b2-5f6a-7b8c-9d0e-1f2a3b4c5d6e";
 const RESCUEGROUPS_MAX_PAGES = 20; // Bound pagination to avoid timeout
 // Nationwide Dog/Cat searches exceed the bounded snapshot. Other pet types
 // can complete independently, so keep those listings current for the map.
@@ -85,6 +85,8 @@ export async function ingestProvider(database, sourceId, pets, providerName) {
         missed_syncs = 0,
         updated_at = now()
       WHERE pets.source_id = ${sourceId}
+        -- Rejected listings (e.g. blocked fraud, KAV-1281) stay rejected.
+        AND pets.status <> 'rejected'
     `;
   });
 
@@ -162,8 +164,13 @@ export async function fetchAllRescueGroupsPets(apiKey, fetchPage = fetchSpecies)
     while (hasMore && page <= RESCUEGROUPS_MAX_PAGES) {
       const payload = await fetchPage([species], { limit: 250, page, query: {} }, apiKey);
       if (!Array.isArray(payload?.data)) throw new Error(`RescueGroups ${species} page ${page} returned an invalid animal page`);
-      const pets = payload.data
-        .map((animal, index) => normalizeAnimal(animal, payload.included || [], index))
+      const included = payload.included || [];
+      const allowed = payload.data.filter(animal => !isBlockedRescueGroupsAnimal(animal, included));
+      if (allowed.length < payload.data.length) {
+        console.log(`RescueGroups ${species}: skipped ${payload.data.length - allowed.length} blocked listings`);
+      }
+      const pets = allowed
+        .map((animal, index) => normalizeAnimal(animal, included, index))
         .filter(isCurrentProviderListing);
 
       allPets.push(...pets);
