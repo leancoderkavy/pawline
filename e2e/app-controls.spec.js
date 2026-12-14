@@ -30,7 +30,7 @@ for (const width of [320, 390]) {
     const apply = await page.getByRole('button', { name: 'Start application', exact: true }).boundingBox();
     expect(apply.y + apply.height).toBeLessThan(844);
     await page.getByLabel('Close dialog').click();
-    await page.getByRole('button', { name: 'Show discovery tools', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open QA Miso details', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Hide discovery tools', exact: true }).click();
     const info = page.locator('.map-provenance summary');
     await info.click();
@@ -165,6 +165,34 @@ async function quiz(page, species = "Cat") {
   await expect(page.getByRole("heading", { name: "Your top matches nearby" })).toBeVisible();
 }
 
+for (const [width, height] of [[1280, 800], [393, 852]]) {
+  test(`closing a pet dialog returns focus and Back leaves the map at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await fixture(page);
+    await page.goto("/guides/adopting-a-senior-dog");
+    await page.getByRole("link", { name: "Search adoptable dogs near you" }).click();
+    await expect(page).toHaveURL(/\/#map$/);
+    await page.getByRole("button", { name: "Just browsing? Explore pets" }).click();
+    const trigger = page.getByRole("button", { name: "Open QA Miso details", exact: true });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "QA Miso" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("Close dialog")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.getByLabel("Close dialog").click();
+    await expect(trigger).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/guides\/adopting-a-senior-dog$/);
+  });
+}
+
 for (const width of [320, 390, 768, 1440]) {
   test(`map controls, persistence and navigation at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
@@ -201,7 +229,7 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.locator(".dialog").getByRole("link", { name: "Visit organization website" })).toHaveAttribute("href", "https://example.org/miso");
     await page.keyboard.press("Escape");
     await expect(page.locator(".dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: "Show discovery tools", exact: true }).click();
+    await expect(page.locator(".map-result-open")).toBeFocused();
     await page.getByLabel("Refresh listings").click();
     await expect(page.getByLabel("Refresh listings")).toBeEnabled();
     for (const name of ["Applications", "Messages", "Find pets"]) {

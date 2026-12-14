@@ -6,11 +6,25 @@ import { X } from "lucide-react";
 
 const openDialogs = new Set();
 
-export default function Dialog({ title, children, onClose, centered = false }) {
+// Focus the first candidate that is still attached, rendered and accepts focus,
+// so closing a dialog never strands keyboard users on <body>.
+export function restoreFocus(candidates) {
+  for (const element of candidates) {
+    if (!element?.isConnected || element === document.body || typeof element.focus !== "function") continue;
+    if (!element.getClientRects().length) continue;
+    element.focus({ preventScroll: true });
+    if (document.activeElement === element) return element;
+  }
+  return null;
+}
+
+export default function Dialog({ title, children, onClose, centered = false, returnFocus }) {
   const [mounted, setMounted] = useState(false);
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const returnFocusRef = useRef(returnFocus);
+  returnFocusRef.current = returnFocus;
   const titleId = `dialog-title-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   useEffect(() => setMounted(true), []);
@@ -52,7 +66,7 @@ export default function Dialog({ title, children, onClose, centered = false }) {
       openDialogs.delete(dialog);
       if (!openDialogs.size) document.body.classList.remove("dialog-open");
       document.removeEventListener("keydown", handleKeyDown);
-      if (previousFocus?.isConnected) previousFocus.focus?.();
+      restoreFocus([...(returnFocusRef.current?.() || []), previousFocus]);
     };
   }, [mounted]);
 

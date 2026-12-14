@@ -386,7 +386,7 @@ function PetTile({ pet, saved, onSave, onOpen }) {
   </article>;
 }
 
-function PetDetail({ pet, onClose, saved, onSave, onMessage, onApply }) {
+function PetDetail({ pet, onClose, returnFocus, saved, onSave, onMessage, onApply }) {
   const unavailableDetails = new Set([
     "See official listing",
     "Age available from LA Animal Services",
@@ -399,7 +399,7 @@ function PetDetail({ pet, onClose, saved, onSave, onMessage, onApply }) {
   const directionsUrl = pet.latitude != null && pet.longitude != null && Number.isFinite(Number(pet.latitude)) && Number.isFinite(Number(pet.longitude))
     ? `https://www.google.com/maps/dir/?api=1&destination=${pet.latitude},${pet.longitude}`
     : null;
-  return <Dialog title={pet.name} onClose={onClose}>
+  return <Dialog title={pet.name} onClose={onClose} returnFocus={returnFocus}>
     <div className="pet-detail">
       <div className="pet-detail-media">
         <PetImage
@@ -1476,7 +1476,11 @@ export default function App({ clerkPublishableKey = "", isSignedIn = false }) {
     if (JOURNEY_PANELS.includes(panel)) { setJourneyStarted(true); setJourneyView(panel === "application-messages" ? "messages" : panel); }
     const url = new URL(window.location.href);
     url.searchParams.delete("pet");
-    window.history.pushState({}, "", `${url.pathname}${url.search}${panelHash(panel)}`);
+    const next = `${url.pathname}${url.search}${panelHash(panel)}`;
+    // Re-selecting the panel already in the URL (e.g. onboarding -> "Explore pets" on /#map)
+    // must not add a duplicate entry, or the first Back would appear to do nothing.
+    if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, "", next);
+    else window.history.pushState({}, "", next);
     railContentRef.current?.scrollTo({ top: 0 });
   };
   const toggleSavedOnly = () => {
@@ -1495,11 +1499,19 @@ export default function App({ clerkPublishableKey = "", isSignedIn = false }) {
     setMapPetType(value);
     setSpecies(value);
   };
+  const petReturnRef = useRef({ trigger: null, railCollapsed: false });
   const openPetDetail = pet => {
     capture("pet_viewed");
+    // Remember where the dialog was opened from: the rail collapses while it is open.
+    petReturnRef.current = { trigger: document.activeElement, railCollapsed };
     setRailCollapsed(true);
     setSelectedPet(pet);
   };
+  const closePetDetail = () => {
+    setSelectedPet(null);
+    setRailCollapsed(petReturnRef.current.railCollapsed);
+  };
+  const petReturnFocus = useCallback(() => [petReturnRef.current.trigger, railToggleRef.current, document.getElementById("discover")], []);
   const searchThisMapArea = ({ longitude, latitude }) => {
     setCoordinates(current => {
       if (current && Math.abs(current.longitude - longitude) < 0.0001 && Math.abs(current.latitude - latitude) < 0.0001) return current;
@@ -1643,7 +1655,7 @@ export default function App({ clerkPublishableKey = "", isSignedIn = false }) {
 
     </main>
     {submitOpen && (clerkConfigured ? <Suspense fallback={<Dialog title="List a pet" onClose={() => setSubmitOpen(false)}><div className="community-auth-state"><h2>Opening your account…</h2></div></Dialog>}><SubmissionWithAuth onClose={() => setSubmitOpen(false)} onAuthenticated={(getToken, userId) => <SubmissionForm key={userId} onClose={() => setSubmitOpen(false)} getToken={getToken} caregiver={listingCaregiver?.accountId === userId ? listingCaregiver : null} onRegister={() => { setSubmitOpen(false); openPanel("shelter"); }} />} /></Suspense> : <Dialog title="List a pet" onClose={() => setSubmitOpen(false)}><div className="community-auth-state"><span><PawPrint /></span><h2>Registration needs an account</h2><p>Pawline requires sign-in before a foster, shelter, or caretaker can create a listing and receive private messages.</p></div></Dialog>)}
-    {selectedPet && <PetDetail pet={selectedPet} onClose={() => setSelectedPet(null)} saved={saved.includes(selectedPet.id)} onSave={toggleSave} onMessage={pet => { setMessagePet(pet); openPanel("messages"); }} onApply={pet => { setSelectedPet(null); setApplicationPet(pet); openPanel("applications"); }} />}
+    {selectedPet && <PetDetail pet={selectedPet} onClose={closePetDetail} returnFocus={petReturnFocus} saved={saved.includes(selectedPet.id)} onSave={toggleSave} onMessage={pet => { setMessagePet(pet); openPanel("messages"); }} onApply={pet => { setSelectedPet(null); setApplicationPet(pet); openPanel("applications"); }} />}
     {selectedEvent && <EventDetail event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
     {selectedDiscovery && <DiscoveryDetail discovery={selectedDiscovery} onClose={() => setSelectedDiscovery(null)} />}
     {selectedShelter && <ShelterDetail shelter={selectedShelter} onClose={() => setSelectedShelter(null)} />}

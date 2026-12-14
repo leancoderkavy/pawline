@@ -37,7 +37,9 @@ test("the mobile location field stays usable without a zoom-sized or undersized 
 test("opening a map pet detail collapses and hides the discovery rail behind its modal", async () => {
   const [app, styles] = await Promise.all([read("src/App.jsx"), read("src/styles.css")]);
 
-  assert.match(app, /const openPetDetail = pet => \{\s*(?:capture\("pet_viewed"\);\s*)?setRailCollapsed\(true\);\s*setSelectedPet\(pet\);\s*\}/s);
+  assert.match(app, /const openPetDetail = pet => \{\s*capture\("pet_viewed"\);[^}]{0,120}?petReturnRef\.current = \{ trigger: document\.activeElement, railCollapsed \};\s*setRailCollapsed\(true\);\s*setSelectedPet\(pet\);\s*\}/s);
+  assert.match(app, /const closePetDetail = \(\) => \{\s*setSelectedPet\(null\);\s*setRailCollapsed\(petReturnRef\.current\.railCollapsed\);\s*\}/s);
+  assert.match(app, /<PetDetail pet=\{selectedPet\} onClose=\{closePetDetail\} returnFocus=\{petReturnFocus\}/);
   assert.match(app, /onOpenPet=\{openPetDetail\}/);
   assert.match(app, /\$\{selectedPet \? "detail-open" : ""\}/);
   assert.match(styles, /\.map-workspace\.detail-open \.map-rail \{ visibility:hidden;pointer-events:none; \}/);
@@ -93,4 +95,20 @@ test("mobile map controls and identified links keep accessible pointer targets",
   assert.match(styles, /\.methodology-brand \{ min-height:44px;/);
   assert.match(styles, /\.methodology-related a \{ min-height:24px;/);
   assert.match(styles, /\.guide-crumbs a \{ min-height:24px;/);
+});
+
+test("closing a dialog never strands focus on the page body", async () => {
+  const dialog = await read("src/Dialog.jsx");
+
+  assert.match(dialog, /export function restoreFocus\(candidates\)/);
+  assert.match(dialog, /element === document\.body/);
+  assert.match(dialog, /!element\.getClientRects\(\)\.length/);
+  assert.match(dialog, /restoreFocus\(\[\.\.\.\(returnFocusRef\.current\?\.\(\) \|\| \[\]\), previousFocus\]\)/);
+});
+
+test("re-selecting the current map panel replaces history instead of adding a dead Back step", async () => {
+  const app = await read("src/App.jsx");
+
+  assert.match(app, /window\.history\.replaceState\(window\.history\.state, "", next\)/);
+  assert.match(app, /else window\.history\.pushState\(\{\}, "", next\)/);
 });
